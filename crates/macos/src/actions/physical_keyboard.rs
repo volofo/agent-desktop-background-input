@@ -192,6 +192,14 @@ pub(super) fn focused_element_matches(
     pid: i32,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
+    Ok(focused_element(pid, deadline)?
+        .is_some_and(|focused| crate::tree::same_element(&focused, expected)))
+}
+
+pub(super) fn focused_element(
+    pid: i32,
+    deadline: Deadline,
+) -> Result<Option<AXElement>, AdapterError> {
     let app = crate::tree::element_for_pid(pid);
     prepare(&app, deadline)?;
     let result = crate::tree::properties::attributes::copy_element_attr_result(
@@ -200,8 +208,7 @@ pub(super) fn focused_element_matches(
         deadline,
     );
     deadline.ensure_remaining()?;
-    let focused = result.map_err(|error| read_error("AXFocusedUIElement", error))?;
-    Ok(focused.is_some_and(|focused| crate::tree::same_element(&focused, expected)))
+    result.map_err(|error| read_error("AXFocusedUIElement", error))
 }
 
 fn prepare(element: &AXElement, deadline: Deadline) -> Result<(), AdapterError> {

@@ -44,6 +44,7 @@ pub struct TypeArgs {
     pub timeout_ms: Option<u64>,
     /// Types one keystroke unit per interval instead of inserting the text at once.
     pub interval_ms: Option<u64>,
+    pub background_keys: bool,
 }
 
 pub fn execute(
@@ -51,6 +52,24 @@ pub fn execute(
     adapter: &dyn PlatformAdapter,
     context: &CommandContext,
 ) -> Result<Value, AppError> {
+    if args.background_keys {
+        if context.physical_input_policy().allow_focus_steal {
+            return Err(AppError::invalid_input(
+                "--background-keys cannot be combined with a focus-changing policy",
+            ));
+        }
+        if args.interval_ms.is_some() {
+            return Err(AppError::invalid_input(
+                "--background-keys cannot be combined with --interval-ms",
+            ));
+        }
+        if !adapter.supports_background_key_typing() {
+            return Err(crate::AdapterError::not_supported("type --background-keys")
+                .unsent()
+                .into());
+        }
+    }
+
     if args.text.len() > MAX_TEXT_LEN {
         return Err(AppError::invalid_input(format!(
             "Text exceeds maximum length of {MAX_TEXT_LEN} characters"
@@ -67,7 +86,9 @@ pub fn execute(
             return super::type_text_interval::execute(args, interval_ms, adapter, context);
         }
     }
-    let request = context.request_base(Action::TypeText(args.text));
+    let request = context
+        .request_base(Action::TypeText(args.text))
+        .with_background_keys(args.background_keys);
     execute_ref_action_with_context(
         RefArgs {
             ref_id: args.ref_id,

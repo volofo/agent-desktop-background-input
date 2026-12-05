@@ -28,7 +28,7 @@ TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 CFG_TEST = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
 SINKS = re.compile(
-    r"(?<![A-Za-z0-9_])(?:synthesize_key|synthesize_text|synthesize_mouse|"
+    r"(?<![A-Za-z0-9_])(?:synthesize_key|synthesize_text|synthesize_layout_text|synthesize_mouse|"
     r"synthesize_mouse_after|synthesize_drag|synthesize_scroll_at|post_to_pid)"
     r"(?![A-Za-z0-9_])"
     r"|CGEvent\s*::"
@@ -39,7 +39,7 @@ GLOBAL_POST = re.compile(
     r"synthesize_scroll_at|synthesize_key\s*\([^;]*?\bNone\b"
 )
 BACKGROUND_HELPERS = re.compile(
-    r"(?:background_keyboard::(?:type_text|press)\b|cell_editor::(?:write|replace)\b|"
+    r"(?:background_keyboard::(?:type_text|type_layout_text|press)\b|cell_editor::(?:write|replace)\b|"
     r"press_for_app_background\(|cell_write_rung\(|cell_editor_rung\()"
 )
 HEADED_GATES = (
@@ -63,7 +63,7 @@ BACKGROUND_FORBIDDEN = (
 )
 PID_TARGET = re.compile(
     r"(?:synthesize_key\s*\([^;]*?\bSome\s*\(|"
-    r"synthesize_text\s*\([^;]*?\bpid\b|post_to_pid\s*\()"
+    r"synthesize_(?:layout_)?text\s*\([^;]*?\bpid\b|post_to_pid\s*\()"
 )
 
 # (relative path, function name) -> (lane, reason)
@@ -96,6 +96,10 @@ LANES = {
         "background",
         "PID-targeted text goes to the current focus holder",
     ),
+    ("crates/macos/src/actions/background_keyboard.rs", "type_layout_text"): (
+        "background",
+        "layout key events go only to the verified process while its field holds focus",
+    ),
     ("crates/macos/src/actions/background_keyboard.rs", "press"): (
         "background",
         "PID-targeted key goes to the current focus holder",
@@ -123,6 +127,10 @@ LANES = {
     ("crates/macos/src/system/key_dispatch.rs", "press_for_app_focus"): (
         "headed",
         "a focus-authorized key post may activate the target",
+    ),
+    ("crates/macos/src/system/key_dispatch_background.rs", "press_for_background_window"): (
+        "background",
+        "keys go to the process whose own focused window matches the requested window",
     ),
     ("crates/macos/src/system/key_dispatch.rs", "press_for_app_background"): (
         "background",

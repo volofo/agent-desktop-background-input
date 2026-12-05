@@ -69,6 +69,7 @@ pub(super) fn type_text(
             text,
             timeout_ms,
             interval_ms: args.interval_ms,
+            background_keys: args.background_keys,
         },
         adapter,
         context,

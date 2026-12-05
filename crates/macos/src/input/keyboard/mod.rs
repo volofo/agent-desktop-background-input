@@ -4,6 +4,7 @@ pub(crate) mod key_plan;
 pub(super) mod keyboard_event;
 pub(crate) mod keyboard_layout;
 pub(crate) mod keyboard_map;
+mod layout_text;
 
 use agent_desktop_core::{AdapterError, Deadline, ErrorCode, KeyCombo};
 
@@ -50,6 +51,17 @@ pub(crate) fn synthesize_text(
         "keyboard: synthesize Unicode text"
     );
     crate::input::keyboard::keyboard_event::post_text(text, target_pid, deadline, verify_target)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn synthesize_layout_text(
+    text: &str,
+    pid: i32,
+    deadline: Deadline,
+    verify_target: impl FnMut(Deadline) -> Result<(), AdapterError>,
+) -> Result<(), AdapterError> {
+    let steps = layout_text::plan(text)?;
+    keyboard_event::post_layout_text(&steps, pid, deadline, verify_target)
 }
 
 #[cfg(target_os = "macos")]

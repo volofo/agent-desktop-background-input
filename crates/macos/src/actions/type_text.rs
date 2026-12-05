@@ -9,6 +9,7 @@ pub(crate) fn execute_type(
     element: &AXElement,
     text: &str,
     policy: InteractionPolicy,
+    background_keys: bool,
     deadline: Deadline,
 ) -> Result<ActionStep, AdapterError> {
     if !is_text_target(element, deadline)? {
@@ -19,24 +20,28 @@ pub(crate) fn execute_type(
     }
     if policy.is_headed() {
         crate::actions::physical_keyboard::type_text(element, text, policy, deadline)?;
-        return Ok(
-            ActionStep::succeeded(crate::actions::cell_editor::TYPE_LABEL)
-                .with_mechanism(StepMechanism::PhysicalSynthetic)
-                .with_verified(false),
-        );
+        return Ok(pid_text_step());
+    }
+    if background_keys {
+        crate::actions::background_keyboard::type_layout_text(element, text, deadline)?;
+        return Ok(ActionStep::succeeded("PIDTargetedLayoutKeys")
+            .with_mechanism(StepMechanism::PhysicalSynthetic)
+            .with_verified(false));
     }
     if crate::actions::cell_editor::holds_focus(element, deadline)? {
         crate::actions::background_keyboard::type_text(element, text, deadline)?;
-        return Ok(
-            ActionStep::succeeded(crate::actions::cell_editor::TYPE_LABEL)
-                .with_mechanism(StepMechanism::PhysicalSynthetic)
-                .with_verified(false),
-        );
+        return Ok(pid_text_step());
     }
     insert_selected_text(element, text, deadline)?;
     Ok(ActionStep::succeeded("AXSelectedText")
         .with_mechanism(StepMechanism::SemanticApi)
         .with_verified(false))
+}
+
+fn pid_text_step() -> ActionStep {
+    ActionStep::succeeded(crate::actions::cell_editor::TYPE_LABEL)
+        .with_mechanism(StepMechanism::PhysicalSynthetic)
+        .with_verified(false)
 }
 
 fn insert_selected_text(

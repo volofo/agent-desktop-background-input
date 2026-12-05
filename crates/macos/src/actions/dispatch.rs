@@ -112,6 +112,7 @@ mod imp {
                     el,
                     text.as_str(),
                     request.policy,
+                    request.background_keys(),
                     deadline,
                 )?);
             }

@@ -59,6 +59,13 @@ pub(crate) struct TypeArgs {
     )]
     #[serde(default)]
     pub interval_ms: Option<u64>,
+    #[arg(
+        long,
+        conflicts_with = "interval_ms",
+        help = "On macOS, send the active layout's physical keys to this field if it already holds its app's focus"
+    )]
+    #[serde(default)]
+    pub background_keys: bool,
 }
 
 impl TypeArgs {
@@ -172,6 +179,13 @@ pub(crate) struct PressArgs {
     )]
     #[serde(default)]
     pub window_id: Option<String>,
+    #[arg(
+        long,
+        requires = "window_id",
+        help = "On macOS, send the key if the named window holds focus within its process without activating it"
+    )]
+    #[serde(default)]
+    pub background_keys: bool,
     #[arg(
         long,
         help = "Send the combo even if the adapter flags it as a dangerous shortcut"

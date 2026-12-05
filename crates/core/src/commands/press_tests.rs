@@ -155,6 +155,7 @@ fn args(combo: &str, force: bool) -> PressArgs {
         combo: combo.to_owned(),
         app: None,
         window_id: None,
+        background_keys: false,
         force,
     }
 }

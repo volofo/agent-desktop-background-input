@@ -171,6 +171,7 @@ fn type_with_wait(evict_at: Option<&str>) -> serde_json::Value {
             text: "abc".into(),
             timeout_ms: None,
             interval_ms: Some(10),
+            background_keys: false,
         },
         &adapter,
         &context,

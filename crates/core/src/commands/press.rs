@@ -13,6 +13,7 @@ pub struct PressArgs {
     pub combo: String,
     pub app: Option<String>,
     pub window_id: Option<String>,
+    pub background_keys: bool,
     pub force: bool,
 }
 
@@ -22,6 +23,17 @@ pub fn execute(
     context: &CommandContext,
 ) -> Result<Value, AppError> {
     super::helpers::validate_post_action_wait(context)?;
+    let policy = context.physical_input_policy();
+    if args.background_keys && args.window_id.is_none() {
+        return Err(AppError::invalid_input(
+            "--background-keys requires --window-id for press",
+        ));
+    }
+    if args.background_keys && policy.allow_focus_steal {
+        return Err(AppError::invalid_input(
+            "--background-keys cannot be combined with a focus-changing policy",
+        ));
+    }
     let combo = parse_combo_normalized(&args.combo)?;
     ensure_combo_allowed(&combo, &args.combo, args.force, adapter)?;
     let deadline = crate::Deadline::standard()?;
@@ -36,7 +48,7 @@ pub fn execute(
         )?;
         let process = crate::commands::helpers::process_identity(&live)?;
         pressed_process = Some(process.pid);
-        if context.physical_input_policy().is_headed() {
+        if policy.is_headed() {
             match &window {
                 Some(window) => crate::actions::headed_focus::focus_exact_window(
                     window, adapter, context, &lease,
@@ -50,19 +62,21 @@ pub fn execute(
                 )?,
             };
         }
-        let policy = context.physical_input_policy();
-        let keyed = match &window {
-            Some(window) if !policy.is_headed() => {
-                adapter.press_key_for_window(window, &combo, policy, &lease)
-            }
-            _ => adapter.press_key_for_app(process.clone(), &combo, policy, &lease),
-        };
-        super::escape_route::settle(keyed, &combo, || {
-            adapter.close_transient_surface(&process, window.as_ref(), policy, &lease)
-        })?
+        if let Some(window) = window.as_ref().filter(|_| args.background_keys) {
+            adapter.press_key_for_background_window(window, process, &combo, &lease)?
+        } else {
+            let keyed = match &window {
+                Some(window) if !policy.is_headed() => {
+                    adapter.press_key_for_window(window, &combo, policy, &lease)
+                }
+                _ => adapter.press_key_for_app(process.clone(), &combo, policy, &lease),
+            };
+            super::escape_route::settle(keyed, &combo, || {
+                adapter.close_transient_surface(&process, window.as_ref(), policy, &lease)
+            })?
+        }
     } else {
-        context
-            .physical_input_policy()
+        policy
             .require(
                 crate::Effect::FocusSteal,
                 "press without --app or --window-id",

@@ -6,12 +6,15 @@ pub(crate) enum LayoutLookup {
 }
 
 pub(crate) fn code_for_symbol(symbol: char, command_held: bool) -> LayoutLookup {
-    match platform::with_translator(command_held, |translate| find_code(symbol, translate)) {
+    let modifiers = u32::from(command_held);
+    match with_translator(|translate| find_code(symbol, |code| translate(code, modifiers))) {
         Some(Some(code)) => LayoutLookup::Found(code),
         Some(None) => LayoutLookup::NoKeyForSymbol,
         None => LayoutLookup::LayoutUnavailable,
     }
 }
+
+pub(crate) use platform::with_translator;
 
 fn accepted_character(status: i32, dead_key_state: u32, units: &[u16]) -> Option<char> {
     match (status, dead_key_state, units) {
@@ -35,7 +38,6 @@ mod platform {
 
     const KUC_KEY_ACTION_DOWN: u16 = 0;
     const KUC_KEY_TRANSLATE_DEAD_KEYS: u32 = 0;
-    const UC_COMMAND_KEY_STATE: u32 = 1;
 
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
@@ -58,15 +60,9 @@ mod platform {
         ) -> i32;
     }
 
-    pub(super) fn with_translator<T>(
-        command_held: bool,
-        run: impl FnOnce(&dyn Fn(u16) -> Option<char>) -> T,
+    pub(crate) fn with_translator<T>(
+        run: impl FnOnce(&dyn Fn(u16, u32) -> Option<char>) -> T,
     ) -> Option<T> {
-        let modifier_key_state = if command_held {
-            UC_COMMAND_KEY_STATE
-        } else {
-            0
-        };
         unsafe {
             if pthread_main_np() != 1 {
                 return None;
@@ -84,7 +80,7 @@ mod platform {
             };
             let result = (!layout.is_null()).then(|| {
                 let keyboard_type = u32::from(LMGetKbdType());
-                run(&|code| translate(layout, keyboard_type, modifier_key_state, code))
+                run(&|code, modifiers| translate(layout, keyboard_type, modifiers, code))
             });
             CFRelease(source.cast_const());
             result

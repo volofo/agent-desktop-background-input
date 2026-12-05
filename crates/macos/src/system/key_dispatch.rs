@@ -7,6 +7,10 @@ use std::time::Duration;
 use crate::system::escape_popup::{CANCEL, cancel_surface};
 use crate::tree::AXElement;
 
+#[path = "key_dispatch_background.rs"]
+mod background;
+pub(crate) use background::press_for_background_window;
+
 #[path = "key_dispatch_menu.rs"]
 mod menu;
 
@@ -70,12 +74,7 @@ fn press_for_app_focus(
     require_focused_element(app, policy, deadline)?;
     crate::system::process::process_identity::require_core(process)?;
     crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
-    post_delivery_process_result(
-        process,
-        ActionStep::succeeded("CGEventPostToPid")
-            .with_mechanism(StepMechanism::PhysicalSynthetic)
-            .with_verified(false),
-    )
+    post_delivery_process_result(process, pid_key_step())
 }
 
 fn press_for_app_background(
@@ -103,12 +102,7 @@ fn press_for_app_background(
     require_focused_element(app, policy, deadline)?;
     crate::system::process::process_identity::require_core(process)?;
     crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
-    post_delivery_process_result(
-        process,
-        ActionStep::succeeded("CGEventPostToPid")
-            .with_mechanism(StepMechanism::PhysicalSynthetic)
-            .with_verified(false),
-    )
+    post_delivery_process_result(process, pid_key_step())
 }
 
 /// A key equivalent such as cmd+s is matched by the active application's menu
@@ -145,6 +139,12 @@ fn background_chord_refusal(combo: &KeyCombo, frontmost: bool) -> Option<Adapter
         ))
         .with_disposition(DeliverySemantics::not_delivered()),
     )
+}
+
+fn pid_key_step() -> ActionStep {
+    ActionStep::succeeded("CGEventPostToPid")
+        .with_mechanism(StepMechanism::PhysicalSynthetic)
+        .with_verified(false)
 }
 
 fn semantic_step(label: &'static str) -> ActionStep {

@@ -73,6 +73,33 @@ pub(crate) fn post_text(
     Ok(())
 }
 
+pub(crate) fn post_layout_text(
+    steps: &[KeyStep],
+    pid: i32,
+    deadline: Deadline,
+    mut verify_target: impl FnMut(Deadline) -> Result<(), AdapterError>,
+) -> Result<(), AdapterError> {
+    if steps.is_empty() {
+        return Ok(());
+    }
+    let source = event_source().map_err(AdapterError::unsent)?;
+    let total = steps.len();
+    let mut delivery = crate::actions::DeliveryTracker::default();
+    for step in steps {
+        ensure_budget(deadline, total, delivery)?;
+        let events = key_events(&source, std::slice::from_ref(step))
+            .map_err(|error| delivery.annotate(error))?;
+        verify_target(deadline).map_err(|error| {
+            delivery.annotate(error.with_details(agent_desktop_core::text_chunk_progress(
+                delivery.delivered_units(),
+                total,
+            )))
+        })?;
+        post_pairs(events, Some(pid), deadline, &mut delivery, total)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn preflight_text(text: &str, deadline: Deadline) -> Result<(), AdapterError> {
     let chunks = planned_chunk_count(text)?;
     let multiplier = u32::try_from(chunks)

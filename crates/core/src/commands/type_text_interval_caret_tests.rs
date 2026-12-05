@@ -119,6 +119,7 @@ fn an_interval_burst_moves_the_caret_with_every_keystroke() {
             text: "hello".into(),
             timeout_ms: None,
             interval_ms: Some(5),
+            background_keys: false,
         },
         &adapter,
         &context,

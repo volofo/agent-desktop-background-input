@@ -4,6 +4,10 @@ use crate::{
 };
 
 pub trait ActionOps: Send + Sync {
+    fn supports_background_key_typing(&self) -> bool {
+        false
+    }
+
     /// What a headed action on the element a ref names focuses before it is
     /// delivered.
     fn headed_focus_for_ref(

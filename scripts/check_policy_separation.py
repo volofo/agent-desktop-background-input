@@ -28,7 +28,7 @@ TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 CFG_TEST = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
 SINKS = re.compile(
-    r"(?<![A-Za-z0-9_])(?:synthesize_key|synthesize_text|synthesize_layout_text|synthesize_mouse|"
+    r"(?<![A-Za-z0-9_])(?:synthesize_key(?:_checked)?|synthesize_text|synthesize_layout_text|synthesize_mouse|"
     r"synthesize_mouse_after|synthesize_drag|synthesize_scroll_at|post_to_pid)"
     r"(?![A-Za-z0-9_])"
     r"|CGEvent\s*::"
@@ -36,7 +36,7 @@ SINKS = re.compile(
 )
 GLOBAL_POST = re.compile(
     r"\.post\s*\(\s*CGEventTapLocation|synthesize_mouse|synthesize_drag|"
-    r"synthesize_scroll_at|synthesize_key\s*\([^;]*?\bNone\b"
+    r"synthesize_scroll_at|synthesize_key(?:_checked)?\s*\([^;]*?\bNone\b"
 )
 BACKGROUND_HELPERS = re.compile(
     r"(?:background_keyboard::(?:type_text|type_layout_text|press)\b|cell_editor::(?:write|replace)\b|"
@@ -62,7 +62,7 @@ BACKGROUND_FORBIDDEN = (
     "headed_focus",
 )
 PID_TARGET = re.compile(
-    r"(?:synthesize_key\s*\([^;]*?\bSome\s*\(|"
+    r"(?:synthesize_key(?:_checked)?\s*\([^;]*?\bSome\s*\(|"
     r"synthesize_(?:layout_)?text\s*\([^;]*?\bpid\b|post_to_pid\s*\()"
 )
 

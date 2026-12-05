@@ -56,7 +56,7 @@ Errors specific to `press`:
 - `ACTION_FAILED` with `details.cause: "frame_not_active"`: a headless scoped press to an app whose window is not active. Nothing is sent. Bring the window forward, or pass `--headed` if focus changes are permitted.
 - `TIMEOUT` with `details.kind: "wait_timeout"`: a `--wait-for` selector never matched. The keys were already delivered, so do not repeat the press blindly.
 
-On macOS, use `agent-desktop press return --window-id w-123 --background-keys` to send Return while another app stays in front. The tool verifies the application’s own focused window before posting to its process. Confirm the application effect before retrying. Native menu shortcuts may require an active window. This mode cannot be combined with `--headed`.
+On macOS, use `agent-desktop press return --window-id w-123 --background-keys` to send Return while another app stays in front. The tool checks the application’s focused window immediately before posting to its process. A focus change after that check can redirect the key within the process. Confirm the effect in the target window before retrying. Native menu shortcuts may require an active window. This mode cannot be combined with `--headed`.
 
 Platform limits: each platform has its own key names, blocked combos, and scoped-press rules. See [macOS](/desktop/platforms/macos#keys-and-notifications), [Windows](/desktop/platforms/windows#keys), and [Linux](/desktop/platforms/linux).
 

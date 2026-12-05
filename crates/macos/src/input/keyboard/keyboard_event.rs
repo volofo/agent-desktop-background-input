@@ -14,12 +14,14 @@ pub(crate) fn post_key(
     steps: &[KeyStep],
     target_pid: Option<i32>,
     deadline: Deadline,
+    verify_target: impl FnOnce(Deadline) -> Result<(), AdapterError>,
 ) -> Result<(), AdapterError> {
     let mut delivery = crate::actions::DeliveryTracker::default();
     ensure_budget(deadline, 1, delivery)?;
     let events = event_source()
         .and_then(|source| key_events(&source, steps))
         .map_err(|error| delivery.annotate(error))?;
+    verify_target(deadline).map_err(|error| delivery.annotate(error))?;
     post_pairs(events, target_pid, deadline, &mut delivery, 1)
 }
 
@@ -82,8 +84,9 @@ pub(crate) fn post_layout_text(
     if steps.is_empty() {
         return Ok(());
     }
-    let source = event_source().map_err(AdapterError::unsent)?;
     let total = steps.len();
+    preflight_text_budget(total, KEY_SETTLE, deadline)?;
+    let source = event_source().map_err(AdapterError::unsent)?;
     let mut delivery = crate::actions::DeliveryTracker::default();
     for step in steps {
         ensure_budget(deadline, total, delivery)?;
@@ -101,10 +104,17 @@ pub(crate) fn post_layout_text(
 }
 
 pub(crate) fn preflight_text(text: &str, deadline: Deadline) -> Result<(), AdapterError> {
-    let chunks = planned_chunk_count(text)?;
+    preflight_text_budget(planned_chunk_count(text)?, TEXT_CHUNK_BUDGET, deadline)
+}
+
+fn preflight_text_budget(
+    chunks: usize,
+    per_chunk: Duration,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
     let multiplier = u32::try_from(chunks)
         .map_err(|_| AdapterError::new(ErrorCode::InvalidArgs, "Text payload is too large"))?;
-    let required = TEXT_CHUNK_BUDGET
+    let required = per_chunk
         .checked_mul(multiplier)
         .ok_or_else(|| AdapterError::new(ErrorCode::InvalidArgs, "Text payload is too large"))?;
     let remaining = deadline.remaining();
@@ -328,5 +338,27 @@ mod tests {
             error.disposition,
             agent_desktop_core::DeliverySemantics::not_delivered()
         );
+    }
+
+    #[test]
+    fn insufficient_layout_deadline_fails_before_target_verification_or_input() {
+        let step = KeyStep {
+            key_code: 0,
+            down_flags: CGEventFlags::empty(),
+            up_flags: CGEventFlags::empty(),
+        };
+        let error = post_layout_text(&[step; 4], 0, Deadline::after(10).unwrap(), |_| {
+            panic!("an impossible plan must fail before verifying the target");
+        })
+        .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Timeout);
+        assert_eq!(
+            error.disposition,
+            agent_desktop_core::DeliverySemantics::not_delivered()
+        );
+        let details = error.details.unwrap();
+        assert_eq!(details["delivered_chunks"], 0);
+        assert_eq!(details["total_chunks"], 4);
     }
 }

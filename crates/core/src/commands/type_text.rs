@@ -44,6 +44,7 @@ pub struct TypeArgs {
     pub timeout_ms: Option<u64>,
     /// Types one keystroke unit per interval instead of inserting the text at once.
     pub interval_ms: Option<u64>,
+    /// On macOS, send layout keys to a field that already holds its application's focus.
     pub background_keys: bool,
 }
 

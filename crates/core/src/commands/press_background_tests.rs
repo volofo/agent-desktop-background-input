@@ -39,9 +39,13 @@ fn background_keys_require_a_window_and_refuse_headed_mode() {
     let adapter = TwoInstancesAdapter::default();
     let headless = CommandContext::default();
     let headed = CommandContext::default().with_headed(true);
-    for (window, context) in [(None, &headless), (Some("w-42"), &headed)] {
+    for (window, context, reason) in [
+        (None, &headless, "requires --window-id"),
+        (Some("w-42"), &headed, "focus-changing policy"),
+    ] {
         let error = execute(background_press_args(window), &adapter, context).unwrap_err();
         assert_eq!(error.code(), "INVALID_ARGS");
+        assert!(error.to_string().contains(reason), "{error}");
     }
 
     assert!(adapter.background_process.lock().unwrap().is_none());

@@ -92,16 +92,29 @@ fn press_for_app_background(
         return post_delivery_process_result(process, step);
     }
     crate::input::keyboard::key_plan::validate(combo)?;
-    if chord_needs_frontmost(combo, policy) {
-        let frontmost = crate::system::focus::is_app_frontmost(pid, deadline)?;
-        if let Some(refusal) = background_chord_refusal(combo, frontmost) {
+    let check_chord = |deadline| {
+        if chord_needs_frontmost(combo, policy)
+            && let Some(refusal) = background_chord_refusal(
+                combo,
+                crate::system::focus::is_app_frontmost(pid, deadline)?,
+            )
+        {
             return Err(refusal);
         }
-    }
-    crate::system::process::process_identity::require_core(process)?;
-    require_focused_element(app, policy, deadline)?;
-    crate::system::process::process_identity::require_core(process)?;
-    crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
+        Ok(())
+    };
+    check_chord(deadline)?;
+    let focused = require_focused_element(app, policy, deadline)?;
+    crate::input::keyboard::synthesize_key_checked(combo, Some(pid), deadline, |deadline| {
+        check_chord(deadline)?;
+        crate::system::process::process_identity::require_core(process)?;
+        let current = focused_element(app, deadline)?;
+        if !current.is_some_and(|element| crate::tree::same_element(&element, &focused)) {
+            return Err(no_focused_element_error(policy));
+        }
+        crate::system::process::process_identity::require_core(process)?;
+        Ok(())
+    })?;
     post_delivery_process_result(process, pid_key_step())
 }
 

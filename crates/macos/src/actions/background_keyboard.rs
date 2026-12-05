@@ -108,9 +108,16 @@ pub(crate) fn press(
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let identity = owning_process(element, deadline)?;
-    require_same_process(identity)?;
-    if !focused_element_matches(element, identity.pid(), deadline)? {
-        return Err(lost_focus());
-    }
-    crate::input::keyboard::synthesize_key(combo, Some(identity.pid()), deadline)
+    crate::input::keyboard::synthesize_key_checked(
+        combo,
+        Some(identity.pid()),
+        deadline,
+        |deadline| {
+            require_same_process(identity)?;
+            if !focused_element_matches(element, identity.pid(), deadline)? {
+                return Err(lost_focus());
+            }
+            require_same_process(identity)
+        },
+    )
 }

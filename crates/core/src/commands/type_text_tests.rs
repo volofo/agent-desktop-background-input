@@ -119,10 +119,11 @@ fn background_typing_reaches_the_adapter_with_a_headless_policy() {
 
 #[test]
 fn background_typing_refuses_headed_mode_before_resolving_a_ref() {
+    let _guard = HomeGuard::new();
     let adapter = StaleThenOkAdapter::new(0);
     let error = execute(
         TypeArgs {
-            ref_id: "unresolved".into(),
+            ref_id: format!("@{}:e1", snapshot_id()),
             text: "hi".into(),
             timeout_ms: None,
             interval_ms: None,
@@ -134,7 +135,35 @@ fn background_typing_refuses_headed_mode_before_resolving_a_ref() {
     .unwrap_err();
 
     assert_eq!(error.code(), "INVALID_ARGS");
+    assert!(error.to_string().contains("focus-changing policy"));
     assert_eq!(adapter.retry.calls(), 0);
+}
+
+#[test]
+fn background_typing_refuses_an_interval_and_unsupported_adapters() {
+    let _guard = HomeGuard::new();
+    let capable = StaleThenOkAdapter::new(0);
+    let context = CommandContext::default();
+    let ref_id = format!("@{}:e1", snapshot_id());
+    let args = |interval_ms| TypeArgs {
+        ref_id: ref_id.clone(),
+        text: "hi".into(),
+        timeout_ms: None,
+        interval_ms,
+        background_keys: true,
+    };
+
+    let error = execute(args(Some(100)), &capable, &context).unwrap_err();
+    assert_eq!(error.code(), "INVALID_ARGS");
+    assert!(error.to_string().contains("--interval-ms"));
+    assert_eq!(capable.retry.calls(), 0);
+
+    let error = execute(args(None), &crate::adapter::NoopAdapter, &context).unwrap_err();
+    let AppError::Adapter(error) = error else {
+        panic!("expected an adapter refusal");
+    };
+    assert_eq!(error.code, crate::ErrorCode::PlatformNotSupported);
+    assert_eq!(error.disposition, crate::DeliverySemantics::not_delivered());
 }
 
 /// Regression for the F2 fix: before it, `type_text::execute` always built its

@@ -36,7 +36,7 @@ SINKS = re.compile(
 )
 GLOBAL_POST = re.compile(
     r"\.post\s*\(\s*CGEventTapLocation|synthesize_mouse|synthesize_drag|"
-    r"synthesize_scroll_at|synthesize_key(?:_checked)?\s*\([^;]*?\bNone\b"
+    r"synthesize_scroll_at"
 )
 BACKGROUND_HELPERS = re.compile(
     r"(?:background_keyboard::(?:type_text|type_layout_text|press)\b|cell_editor::(?:write|replace)\b|"
@@ -61,10 +61,10 @@ BACKGROUND_FORBIDDEN = (
     "focus_app(",
     "headed_focus",
 )
-PID_TARGET = re.compile(
-    r"(?:synthesize_key(?:_checked)?\s*\([^;]*?\bSome\s*\(|"
-    r"synthesize_(?:layout_)?text\s*\([^;]*?\bpid\b|post_to_pid\s*\()"
+KEY_POST = re.compile(
+    r"(?<![A-Za-z0-9_])(synthesize_key(?:_checked)?|synthesize_(?:layout_)?text)\s*\("
 )
+PID_POST = re.compile(r"\bpost_to_pid\s*\(")
 
 # (relative path, function name) -> (lane, reason)
 LANES = {
@@ -208,6 +208,26 @@ def balanced(code, start):
     return j
 
 
+def key_post_targets(code):
+    """Read the process target argument separately from the key and verifier."""
+    for call in KEY_POST.finditer(code):
+        args = []
+        start = i = call.end()
+        while i < len(code) and len(args) < 2:
+            ch = code[i]
+            if ch in "([{":
+                i = balanced(code, i)
+                continue
+            if ch in ",)":
+                args.append(code[start:i].strip())
+                if ch == ")":
+                    break
+                start = i + 1
+            i += 1
+        if len(args) == 2:
+            yield call.group(1), args[1]
+
+
 def production(code):
     out, i = [], 0
     for m in CFG_TEST.finditer(code):
@@ -284,9 +304,19 @@ def check(repo):
                     errors.append(
                         f"P9: {rel}::{name} is a background synthesis lane; strict headless forbids CG input"
                     )
-                if has_sink and not PID_TARGET.search(body):
+                targets = list(key_post_targets(body))
+                pid_targeted = PID_POST.search(body) or any(
+                    re.match(r"Some\s*\(", target)
+                    if name.startswith("synthesize_key")
+                    else re.search(r"\bpid\b", target)
+                    for name, target in targets
+                )
+                if has_sink and not pid_targeted:
                     errors.append(f"P3: {rel}::{name} is background but has no PID-targeted post")
-                if GLOBAL_POST.search(body):
+                if GLOBAL_POST.search(body) or any(
+                    name.startswith("synthesize_key") and target == "None"
+                    for name, target in targets
+                ):
                     errors.append(
                         f"P3: {rel}::{name} is background but contains a global input post"
                     )
@@ -459,11 +489,21 @@ def self_test():
             raise SystemExit("self-test: P3 accepted a global post because a pid was present")
         for text in (
             "fn rogue() { synthesize_key(combo, Some(pid), deadline); }\n",
+            "fn rogue() { synthesize_key_checked(key(a, b), Some(pid), deadline, |_| match focus { None => fail(), Some(_) => Ok(()) }); }\n",
             "fn rogue() { synthesize_text(text, identity.pid(), deadline, verify); }\n",
+            "fn rogue() { synthesize_layout_text(text, pid, deadline, verify); }\n",
         ):
             build({"crates/macos/src/actions/rogue.rs": text})
             if [e for e in check(tmp) if e.startswith("P3:")]:
                 raise SystemExit(f"self-test: P3 rejected a PID-targeted post: {text.strip()}")
+        build({
+            "crates/macos/src/actions/rogue.rs": (
+                "fn rogue() { synthesize_key(combo, Some(pid), deadline); "
+                "synthesize_key_checked(key(a, b), None, deadline, |_| Some(pid)); }\n"
+            )
+        })
+        if not any(e.startswith("P3:") and "global input post" in e for e in check(tmp)):
+            raise SystemExit("self-test: P3 missed a global key post beside a PID-targeted one")
         LANES[("crates/macos/src/actions/clean.rs", "gone")] = ("headed", "")
         build({})
         if not [e for e in check(tmp) if e.startswith("P5:")]:

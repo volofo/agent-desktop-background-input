@@ -23,6 +23,30 @@ fn type_args_cli_explicit_timeout_is_honored() {
 }
 
 #[test]
+fn background_type_conflicts_with_an_interval() {
+    let error = TypeArgs::try_parse_from([
+        "type",
+        "@e1",
+        "hi",
+        "--background-keys",
+        "--interval-ms",
+        "100",
+    ])
+    .unwrap_err();
+    assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+}
+
+#[test]
+fn background_press_requires_a_window_id() {
+    let error = PressArgs::try_parse_from(["press", "return", "--background-keys"]).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+    assert!(error.to_string().contains("--window-id"));
+}
+
+#[test]
 fn type_args_batch_json_omitted_timeout_scales_with_the_text() {
     let args: TypeArgs =
         serde_json::from_value(serde_json::json!({ "ref_id": "@e1", "text": "hello" })).unwrap();

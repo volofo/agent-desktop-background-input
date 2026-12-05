@@ -6,6 +6,8 @@ use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use std::time::Duration;
 
 const KEY_SETTLE: Duration = Duration::from_millis(4);
+/// Estimate for settling a key and re-reading focus and process identity before the next post.
+const LAYOUT_KEY_BUDGET: Duration = Duration::from_millis(30);
 const TEXT_CHUNK_BUDGET: Duration = Duration::from_millis(400);
 const MAX_TEXT_UTF16: usize = 1_000_000;
 const TEXT_CHUNK_UTF16: usize = 32;
@@ -85,20 +87,20 @@ pub(crate) fn post_layout_text(
         return Ok(());
     }
     let total = steps.len();
-    preflight_text_budget(total, KEY_SETTLE, deadline)?;
+    preflight_text_budget(total, LAYOUT_KEY_BUDGET, deadline)?;
     let source = event_source().map_err(AdapterError::unsent)?;
+    let events = key_events(&source, steps).map_err(AdapterError::unsent)?;
+    preflight_text_budget(total, LAYOUT_KEY_BUDGET, deadline)?;
     let mut delivery = crate::actions::DeliveryTracker::default();
-    for step in steps {
+    for pair in events {
         ensure_budget(deadline, total, delivery)?;
-        let events = key_events(&source, std::slice::from_ref(step))
-            .map_err(|error| delivery.annotate(error))?;
         verify_target(deadline).map_err(|error| {
             delivery.annotate(error.with_details(agent_desktop_core::text_chunk_progress(
                 delivery.delivered_units(),
                 total,
             )))
         })?;
-        post_pairs(events, Some(pid), deadline, &mut delivery, total)?;
+        post_pairs([pair], Some(pid), deadline, &mut delivery, total)?;
     }
     Ok(())
 }
@@ -133,7 +135,7 @@ fn preflight_text_budget(
 }
 
 fn post_pairs(
-    events: Vec<(CGEvent, CGEvent)>,
+    events: impl IntoIterator<Item = (CGEvent, CGEvent)>,
     target_pid: Option<i32>,
     deadline: Deadline,
     delivery: &mut crate::actions::DeliveryTracker,
@@ -341,13 +343,13 @@ mod tests {
     }
 
     #[test]
-    fn insufficient_layout_deadline_fails_before_target_verification_or_input() {
+    fn layout_deadline_reserves_time_for_focus_checks_beyond_key_settle() {
         let step = KeyStep {
             key_code: 0,
             down_flags: CGEventFlags::empty(),
             up_flags: CGEventFlags::empty(),
         };
-        let error = post_layout_text(&[step; 4], 0, Deadline::after(10).unwrap(), |_| {
+        let error = post_layout_text(&[step; 4], 0, Deadline::after(75).unwrap(), |_| {
             panic!("an impossible plan must fail before verifying the target");
         })
         .unwrap_err();
@@ -360,5 +362,6 @@ mod tests {
         let details = error.details.unwrap();
         assert_eq!(details["delivered_chunks"], 0);
         assert_eq!(details["total_chunks"], 4);
+        assert_eq!(details["required_ms"], 120);
     }
 }

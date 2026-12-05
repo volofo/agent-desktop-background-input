@@ -1,6 +1,7 @@
 use agent_desktop_core::{
-    AdapterError, ClipboardContent, ClipboardFormat, Deadline, DragParams, InputOps,
-    InteractionLease, InteractionPolicy, KeyCombo, MouseEvent, OperationReport,
+    ActionResult, AdapterError, ClipboardContent, ClipboardFormat, Deadline, DragParams, InputOps,
+    InteractionLease, InteractionPolicy, KeyCombo, MouseEvent, OperationReport, ProcessIdentity,
+    WindowInfo,
 };
 
 use crate::adapter::MacOSAdapter;
@@ -25,6 +26,21 @@ impl InputOps for MacOSAdapter {
         lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
         crate::actions::window_click::click_window(window_id, event, policy, lease.deadline())
+    }
+
+    fn press_key_for_background_window(
+        &self,
+        window: &WindowInfo,
+        process: ProcessIdentity,
+        combo: &KeyCombo,
+        lease: &InteractionLease,
+    ) -> Result<ActionResult, AdapterError> {
+        crate::system::key_dispatch::press_for_background_window(
+            window,
+            process,
+            combo,
+            lease.deadline(),
+        )
     }
 
     fn key_event(

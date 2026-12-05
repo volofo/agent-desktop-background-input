@@ -106,6 +106,7 @@ fn a_field_replaced_mid_burst_refuses_the_remaining_keystrokes() {
             text: "abc".into(),
             timeout_ms: None,
             interval_ms: Some(5),
+            background_keys: false,
         },
         &adapter,
         &CommandContext::default(),

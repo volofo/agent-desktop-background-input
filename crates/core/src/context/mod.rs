@@ -219,6 +219,7 @@ impl CommandContext {
             timeout_ms: None,
             verified_point: None,
             expected_process: None,
+            background_keys: false,
         }
     }
 

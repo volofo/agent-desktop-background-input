@@ -6,6 +6,10 @@ use agent_desktop_core::{
 use crate::adapter::{MacOSAdapter, ax_element};
 
 impl ActionOps for MacOSAdapter {
+    fn supports_background_key_typing(&self) -> bool {
+        true
+    }
+
     fn headed_focus_for_ref(
         &self,
         entry: &agent_desktop_core::RefEntry,

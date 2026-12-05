@@ -8,7 +8,7 @@
 use agent_desktop_core::{AdapterError, Deadline, KeyCombo};
 
 use crate::actions::physical_keyboard::{
-    focused_element_matches, lost_focus, owning_process, require_same_process,
+    focused_element, focused_element_matches, lost_focus, owning_process, require_same_process,
 };
 use crate::tree::AXElement;
 use crate::tree::properties::attributes;
@@ -59,6 +59,48 @@ pub(crate) fn type_text(
     })
 }
 
+/// Sends physical layout keys to an already-focused field. Electron can
+/// accept ordinary keys in the background while ignoring Unicode key events.
+pub(crate) fn type_layout_text(
+    element: &AXElement,
+    text: &str,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
+    let identity = owning_process(element, deadline)?;
+    let pid = identity.pid();
+    crate::input::keyboard::synthesize_layout_text(text, pid, deadline, |deadline| {
+        require_same_process(identity)?;
+        if !holds_layout_key_focus(element, pid, deadline)? {
+            return Err(lost_focus());
+        }
+        require_same_process(identity)
+    })
+}
+
+/// An inactive application can expose its local focus on the field and the
+/// window while withholding AXFocusedUIElement.
+fn holds_layout_key_focus(
+    element: &AXElement,
+    pid: i32,
+    deadline: Deadline,
+) -> Result<bool, AdapterError> {
+    use crate::tree::{same_element, surface_read};
+
+    if let Some(focused) = focused_element(pid, deadline)? {
+        return Ok(same_element(element, &focused));
+    }
+    if surface_read::boolean(element, "AXFocused", deadline)? != Some(true) {
+        return Ok(false);
+    }
+    let Some(window) = surface_read::element(element, "AXWindow", deadline)? else {
+        return Ok(false);
+    };
+    Ok(
+        crate::tree::surfaces::focused_surface_for_pid(pid, deadline)?
+            .is_some_and(|focused_window| same_element(&window, &focused_window)),
+    )
+}
+
 /// Sends `combo` to `element`, which must hold the keyboard focus.
 pub(crate) fn press(
     element: &AXElement,
@@ -66,9 +108,16 @@ pub(crate) fn press(
     deadline: Deadline,
 ) -> Result<(), AdapterError> {
     let identity = owning_process(element, deadline)?;
-    require_same_process(identity)?;
-    if !focused_element_matches(element, identity.pid(), deadline)? {
-        return Err(lost_focus());
-    }
-    crate::input::keyboard::synthesize_key(combo, Some(identity.pid()), deadline)
+    crate::input::keyboard::synthesize_key_checked(
+        combo,
+        Some(identity.pid()),
+        deadline,
+        |deadline| {
+            require_same_process(identity)?;
+            if !focused_element_matches(element, identity.pid(), deadline)? {
+                return Err(lost_focus());
+            }
+            require_same_process(identity)
+        },
+    )
 }

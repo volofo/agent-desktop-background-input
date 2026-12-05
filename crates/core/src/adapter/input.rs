@@ -1,6 +1,7 @@
 use crate::{
-    AdapterError, ClipboardContent, ClipboardFormat, Deadline, DragParams, InteractionLease,
-    InteractionPolicy, KeyCombo, MouseEvent, OperationReport,
+    ActionResult, AdapterError, ClipboardContent, ClipboardFormat, Deadline, DragParams,
+    InteractionLease, InteractionPolicy, KeyCombo, MouseEvent, OperationReport, ProcessIdentity,
+    WindowInfo,
 };
 
 /// `get_clipboard`/`set_clipboard` were removed pre-1.0 in favor of
@@ -46,6 +47,17 @@ pub trait InputOps: Send + Sync {
         _lease: &InteractionLease,
     ) -> Result<OperationReport, AdapterError> {
         Err(AdapterError::not_supported("mouse_click_for_window"))
+    }
+
+    /// Sends a key when the named window holds focus within its own process.
+    fn press_key_for_background_window(
+        &self,
+        _window: &WindowInfo,
+        _process: ProcessIdentity,
+        _combo: &crate::KeyCombo,
+        _lease: &InteractionLease,
+    ) -> Result<ActionResult, AdapterError> {
+        Err(AdapterError::not_supported("press --background-keys").unsent())
     }
 
     fn key_event(

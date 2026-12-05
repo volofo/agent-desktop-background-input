@@ -6,6 +6,8 @@ use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use std::time::Duration;
 
 const KEY_SETTLE: Duration = Duration::from_millis(4);
+/// Estimate for settling a key and re-reading focus and process identity before the next post.
+const LAYOUT_KEY_BUDGET: Duration = Duration::from_millis(30);
 const TEXT_CHUNK_BUDGET: Duration = Duration::from_millis(400);
 const MAX_TEXT_UTF16: usize = 1_000_000;
 const TEXT_CHUNK_UTF16: usize = 32;
@@ -14,12 +16,14 @@ pub(crate) fn post_key(
     steps: &[KeyStep],
     target_pid: Option<i32>,
     deadline: Deadline,
+    verify_target: impl FnOnce(Deadline) -> Result<(), AdapterError>,
 ) -> Result<(), AdapterError> {
     let mut delivery = crate::actions::DeliveryTracker::default();
     ensure_budget(deadline, 1, delivery)?;
     let events = event_source()
         .and_then(|source| key_events(&source, steps))
         .map_err(|error| delivery.annotate(error))?;
+    verify_target(deadline).map_err(|error| delivery.annotate(error))?;
     post_pairs(events, target_pid, deadline, &mut delivery, 1)
 }
 
@@ -73,11 +77,46 @@ pub(crate) fn post_text(
     Ok(())
 }
 
+pub(crate) fn post_layout_text(
+    steps: &[KeyStep],
+    pid: i32,
+    deadline: Deadline,
+    mut verify_target: impl FnMut(Deadline) -> Result<(), AdapterError>,
+) -> Result<(), AdapterError> {
+    if steps.is_empty() {
+        return Ok(());
+    }
+    let total = steps.len();
+    preflight_text_budget(total, LAYOUT_KEY_BUDGET, deadline)?;
+    let source = event_source().map_err(AdapterError::unsent)?;
+    let events = key_events(&source, steps).map_err(AdapterError::unsent)?;
+    preflight_text_budget(total, LAYOUT_KEY_BUDGET, deadline)?;
+    let mut delivery = crate::actions::DeliveryTracker::default();
+    for pair in events {
+        ensure_budget(deadline, total, delivery)?;
+        verify_target(deadline).map_err(|error| {
+            delivery.annotate(error.with_details(agent_desktop_core::text_chunk_progress(
+                delivery.delivered_units(),
+                total,
+            )))
+        })?;
+        post_pairs([pair], Some(pid), deadline, &mut delivery, total)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn preflight_text(text: &str, deadline: Deadline) -> Result<(), AdapterError> {
-    let chunks = planned_chunk_count(text)?;
+    preflight_text_budget(planned_chunk_count(text)?, TEXT_CHUNK_BUDGET, deadline)
+}
+
+fn preflight_text_budget(
+    chunks: usize,
+    per_chunk: Duration,
+    deadline: Deadline,
+) -> Result<(), AdapterError> {
     let multiplier = u32::try_from(chunks)
         .map_err(|_| AdapterError::new(ErrorCode::InvalidArgs, "Text payload is too large"))?;
-    let required = TEXT_CHUNK_BUDGET
+    let required = per_chunk
         .checked_mul(multiplier)
         .ok_or_else(|| AdapterError::new(ErrorCode::InvalidArgs, "Text payload is too large"))?;
     let remaining = deadline.remaining();
@@ -96,7 +135,7 @@ pub(crate) fn preflight_text(text: &str, deadline: Deadline) -> Result<(), Adapt
 }
 
 fn post_pairs(
-    events: Vec<(CGEvent, CGEvent)>,
+    events: impl IntoIterator<Item = (CGEvent, CGEvent)>,
     target_pid: Option<i32>,
     deadline: Deadline,
     delivery: &mut crate::actions::DeliveryTracker,
@@ -301,5 +340,28 @@ mod tests {
             error.disposition,
             agent_desktop_core::DeliverySemantics::not_delivered()
         );
+    }
+
+    #[test]
+    fn layout_deadline_reserves_time_for_focus_checks_beyond_key_settle() {
+        let step = KeyStep {
+            key_code: 0,
+            down_flags: CGEventFlags::empty(),
+            up_flags: CGEventFlags::empty(),
+        };
+        let error = post_layout_text(&[step; 4], 0, Deadline::after(75).unwrap(), |_| {
+            panic!("an impossible plan must fail before verifying the target");
+        })
+        .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Timeout);
+        assert_eq!(
+            error.disposition,
+            agent_desktop_core::DeliverySemantics::not_delivered()
+        );
+        let details = error.details.unwrap();
+        assert_eq!(details["delivered_chunks"], 0);
+        assert_eq!(details["total_chunks"], 4);
+        assert_eq!(details["required_ms"], 120);
     }
 }

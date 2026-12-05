@@ -28,7 +28,7 @@ TEST_FILE = re.compile(r"(^|/)tests/|_tests\.rs$|test_support")
 CFG_TEST = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
 SINKS = re.compile(
-    r"(?<![A-Za-z0-9_])(?:synthesize_key|synthesize_text|synthesize_mouse|"
+    r"(?<![A-Za-z0-9_])(?:synthesize_key(?:_checked)?|synthesize_text|synthesize_layout_text|synthesize_mouse|"
     r"synthesize_mouse_after|synthesize_drag|synthesize_scroll_at|post_to_pid)"
     r"(?![A-Za-z0-9_])"
     r"|CGEvent\s*::"
@@ -36,10 +36,10 @@ SINKS = re.compile(
 )
 GLOBAL_POST = re.compile(
     r"\.post\s*\(\s*CGEventTapLocation|synthesize_mouse|synthesize_drag|"
-    r"synthesize_scroll_at|synthesize_key\s*\([^;]*?\bNone\b"
+    r"synthesize_scroll_at"
 )
 BACKGROUND_HELPERS = re.compile(
-    r"(?:background_keyboard::(?:type_text|press)\b|cell_editor::(?:write|replace)\b|"
+    r"(?:background_keyboard::(?:type_text|type_layout_text|press)\b|cell_editor::(?:write|replace)\b|"
     r"press_for_app_background\(|cell_write_rung\(|cell_editor_rung\()"
 )
 HEADED_GATES = (
@@ -61,10 +61,10 @@ BACKGROUND_FORBIDDEN = (
     "focus_app(",
     "headed_focus",
 )
-PID_TARGET = re.compile(
-    r"(?:synthesize_key\s*\([^;]*?\bSome\s*\(|"
-    r"synthesize_text\s*\([^;]*?\bpid\b|post_to_pid\s*\()"
+KEY_POST = re.compile(
+    r"(?<![A-Za-z0-9_])(synthesize_key(?:_checked)?|synthesize_(?:layout_)?text)\s*\("
 )
+PID_POST = re.compile(r"\bpost_to_pid\s*\(")
 
 # (relative path, function name) -> (lane, reason)
 LANES = {
@@ -96,6 +96,10 @@ LANES = {
         "background",
         "PID-targeted text goes to the current focus holder",
     ),
+    ("crates/macos/src/actions/background_keyboard.rs", "type_layout_text"): (
+        "background",
+        "layout key events go only to the verified process while its field holds focus",
+    ),
     ("crates/macos/src/actions/background_keyboard.rs", "press"): (
         "background",
         "PID-targeted key goes to the current focus holder",
@@ -123,6 +127,10 @@ LANES = {
     ("crates/macos/src/system/key_dispatch.rs", "press_for_app_focus"): (
         "headed",
         "a focus-authorized key post may activate the target",
+    ),
+    ("crates/macos/src/system/key_dispatch_background.rs", "press_for_background_window"): (
+        "background",
+        "keys go to the process whose own focused window matches the requested window",
     ),
     ("crates/macos/src/system/key_dispatch.rs", "press_for_app_background"): (
         "background",
@@ -198,6 +206,26 @@ def balanced(code, start):
             stack.pop()
         j += 1
     return j
+
+
+def key_post_targets(code):
+    """Read the process target argument separately from the key and verifier."""
+    for call in KEY_POST.finditer(code):
+        args = []
+        start = i = call.end()
+        while i < len(code) and len(args) < 2:
+            ch = code[i]
+            if ch in "([{":
+                i = balanced(code, i)
+                continue
+            if ch in ",)":
+                args.append(code[start:i].strip())
+                if ch == ")":
+                    break
+                start = i + 1
+            i += 1
+        if len(args) == 2:
+            yield call.group(1), args[1]
 
 
 def production(code):
@@ -276,9 +304,19 @@ def check(repo):
                     errors.append(
                         f"P9: {rel}::{name} is a background synthesis lane; strict headless forbids CG input"
                     )
-                if has_sink and not PID_TARGET.search(body):
+                targets = list(key_post_targets(body))
+                pid_targeted = PID_POST.search(body) or any(
+                    re.match(r"Some\s*\(", target)
+                    if name.startswith("synthesize_key")
+                    else re.search(r"\bpid\b", target)
+                    for name, target in targets
+                )
+                if has_sink and not pid_targeted:
                     errors.append(f"P3: {rel}::{name} is background but has no PID-targeted post")
-                if GLOBAL_POST.search(body):
+                if GLOBAL_POST.search(body) or any(
+                    name.startswith("synthesize_key") and target == "None"
+                    for name, target in targets
+                ):
                     errors.append(
                         f"P3: {rel}::{name} is background but contains a global input post"
                     )
@@ -451,11 +489,21 @@ def self_test():
             raise SystemExit("self-test: P3 accepted a global post because a pid was present")
         for text in (
             "fn rogue() { synthesize_key(combo, Some(pid), deadline); }\n",
+            "fn rogue() { synthesize_key_checked(key(a, b), Some(pid), deadline, |_| match focus { None => fail(), Some(_) => Ok(()) }); }\n",
             "fn rogue() { synthesize_text(text, identity.pid(), deadline, verify); }\n",
+            "fn rogue() { synthesize_layout_text(text, pid, deadline, verify); }\n",
         ):
             build({"crates/macos/src/actions/rogue.rs": text})
             if [e for e in check(tmp) if e.startswith("P3:")]:
                 raise SystemExit(f"self-test: P3 rejected a PID-targeted post: {text.strip()}")
+        build({
+            "crates/macos/src/actions/rogue.rs": (
+                "fn rogue() { synthesize_key(combo, Some(pid), deadline); "
+                "synthesize_key_checked(key(a, b), None, deadline, |_| Some(pid)); }\n"
+            )
+        })
+        if not any(e.startswith("P3:") and "global input post" in e for e in check(tmp)):
+            raise SystemExit("self-test: P3 missed a global key post beside a PID-targeted one")
         LANES[("crates/macos/src/actions/clean.rs", "gone")] = ("headed", "")
         build({})
         if not [e for e in check(tmp) if e.startswith("P5:")]:

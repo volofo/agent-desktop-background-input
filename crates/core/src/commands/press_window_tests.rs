@@ -9,6 +9,7 @@ use std::sync::Mutex;
 #[derive(Default)]
 struct TwoInstancesAdapter {
     pressed_pid: Mutex<Option<u32>>,
+    background_process: Mutex<Option<crate::ProcessIdentity>>,
     focused_window: Mutex<Option<String>>,
     active: Mutex<Option<crate::WindowInfo>>,
     active_read_error: Mutex<Option<AdapterError>>,
@@ -72,7 +73,18 @@ impl ActionOps for TwoInstancesAdapter {
     }
 }
 
-impl InputOps for TwoInstancesAdapter {}
+impl InputOps for TwoInstancesAdapter {
+    fn press_key_for_background_window(
+        &self,
+        _window: &crate::WindowInfo,
+        process: crate::ProcessIdentity,
+        _combo: &KeyCombo,
+        _lease: &crate::InteractionLease,
+    ) -> Result<ActionResult, AdapterError> {
+        *self.background_process.lock().unwrap() = Some(process);
+        Ok(ActionResult::delivered_unverified("PressKey"))
+    }
+}
 
 impl SystemOps for TwoInstancesAdapter {
     crate::adapter::guarded_interaction_lease!();
@@ -135,6 +147,7 @@ fn press_with(
             combo: "cmd+k".into(),
             app: app.map(str::to_owned),
             window_id: window_id.map(str::to_owned),
+            background_keys: false,
             force: false,
         },
         adapter,
@@ -351,3 +364,6 @@ fn matching_window_id_with_a_different_or_unknown_owner_refuses_without_delivery
         assert!(adapter.pressed_pid.lock().unwrap().is_none());
     }
 }
+
+#[path = "press_background_tests.rs"]
+mod background;

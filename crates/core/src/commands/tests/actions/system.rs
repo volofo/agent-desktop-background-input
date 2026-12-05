@@ -131,6 +131,7 @@ fn window_commands_and_a_window_scoped_press_report_the_adapter_results() {
         combo: "cmd+s".into(),
         app: Some("Test".into()),
         window_id: Some("w-42".into()),
+        background_keys: false,
         force: false,
     };
 

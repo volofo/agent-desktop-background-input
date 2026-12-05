@@ -81,6 +81,7 @@ fn a_slow_first_keystroke_does_not_rush_the_rest() {
             text: "abcd".into(),
             timeout_ms: None,
             interval_ms: Some(200),
+            background_keys: false,
         },
         &adapter,
         &CommandContext::default(),

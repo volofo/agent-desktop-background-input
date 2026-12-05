@@ -4,14 +4,14 @@ navTitle: Keyboard
 description: Reference for press, key-down, and key-up. press sends key combos; the held-input commands fail closed on every platform.
 ---
 
-`press` is the only command that delivers keys. `key-down` and `key-up` are reserved names: they validate their argument and then refuse. To insert text into a field, use [`type`](/desktop/commands/interaction#type) or [`set-value`](/desktop/commands/interaction#set-value).
+`press` sends key combos. The reserved `key-down` and `key-up` commands validate their argument before returning a refusal. To insert text into a field, use [`type`](/desktop/commands/interaction#type) or [`set-value`](/desktop/commands/interaction#set-value).
 
 ## press
 
 Sends a key combo to the focused window, or to one app.
 
 ```bash
-agent-desktop press COMBO [--app NAME] [--window-id ID] [--force]
+agent-desktop press COMBO [--app NAME] [--window-id ID] [--background-keys] [--force]
 agent-desktop press ctrl+shift+z --app gnome-calculator
 agent-desktop press return --app gnome-calculator
 ```
@@ -24,6 +24,7 @@ agent-desktop press return --app gnome-calculator
     <tr><td><code>COMBO</code></td><td>required</td><td>Keys joined with <code>+</code>. The last part is the key; the parts before it are modifiers.</td></tr>
     <tr><td><code>--app NAME</code></td><td>focused window</td><td>Send the keys to this application. With <code>--headed</code>, its window is focused first. Several instances with the same name return <code>AMBIGUOUS_TARGET</code>.</td></tr>
     <tr><td><code>--window-id ID</code></td><td>none</td><td>Target the instance that owns this window.</td></tr>
+    <tr><td><code>--background-keys</code></td><td>off</td><td>On macOS, send keys if <code>--window-id</code> identifies the window that holds focus within its own process. The process stays in the background.</td></tr>
     <tr><td><code>--force</code></td><td>off</td><td>Send a combo the platform blocks as dangerous, such as a quit or lock shortcut.</td></tr>
   </tbody>
 </table>
@@ -54,6 +55,8 @@ Errors specific to `press`:
 - `POLICY_DENIED`: an unscoped press without `--headed`. Nothing is sent. Add `--app` or `--window-id`, or pass `--headed`.
 - `ACTION_FAILED` with `details.cause: "frame_not_active"`: a headless scoped press to an app whose window is not active. Nothing is sent. Bring the window forward, or pass `--headed` if focus changes are permitted.
 - `TIMEOUT` with `details.kind: "wait_timeout"`: a `--wait-for` selector never matched. The keys were already delivered, so do not repeat the press blindly.
+
+On macOS, use `agent-desktop press return --window-id w-123 --background-keys` to send Return while another app stays in front. The tool checks the application’s focused window immediately before posting to its process. A focus change after that check can redirect the key within the process. Confirm the effect in the target window before retrying. Command chords that match a native menu shortcut are refused while the app is inactive. Use the menu item directly for those actions. This mode cannot be combined with `--headed`.
 
 Platform limits: each platform has its own key names, blocked combos, and scoped-press rules. See [macOS](/desktop/platforms/macos#keys-and-notifications), [Windows](/desktop/platforms/windows#keys), and [Linux](/desktop/platforms/linux).
 

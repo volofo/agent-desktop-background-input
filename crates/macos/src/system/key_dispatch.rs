@@ -7,6 +7,10 @@ use std::time::Duration;
 use crate::system::escape_popup::{CANCEL, cancel_surface};
 use crate::tree::AXElement;
 
+#[path = "key_dispatch_background.rs"]
+mod background;
+pub(crate) use background::press_for_background_window;
+
 #[path = "key_dispatch_menu.rs"]
 mod menu;
 
@@ -70,12 +74,7 @@ fn press_for_app_focus(
     require_focused_element(app, policy, deadline)?;
     crate::system::process::process_identity::require_core(process)?;
     crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
-    post_delivery_process_result(
-        process,
-        ActionStep::succeeded("CGEventPostToPid")
-            .with_mechanism(StepMechanism::PhysicalSynthetic)
-            .with_verified(false),
-    )
+    post_delivery_process_result(process, pid_key_step())
 }
 
 fn press_for_app_background(
@@ -93,22 +92,30 @@ fn press_for_app_background(
         return post_delivery_process_result(process, step);
     }
     crate::input::keyboard::key_plan::validate(combo)?;
-    if chord_needs_frontmost(combo, policy) {
-        let frontmost = crate::system::focus::is_app_frontmost(pid, deadline)?;
-        if let Some(refusal) = background_chord_refusal(combo, frontmost) {
+    let check_chord = |deadline| {
+        if chord_needs_frontmost(combo, policy)
+            && let Some(refusal) = background_chord_refusal(
+                combo,
+                crate::system::focus::is_app_frontmost(pid, deadline)?,
+            )
+        {
             return Err(refusal);
         }
-    }
-    crate::system::process::process_identity::require_core(process)?;
-    require_focused_element(app, policy, deadline)?;
-    crate::system::process::process_identity::require_core(process)?;
-    crate::input::keyboard::synthesize_key(combo, Some(pid), deadline)?;
-    post_delivery_process_result(
-        process,
-        ActionStep::succeeded("CGEventPostToPid")
-            .with_mechanism(StepMechanism::PhysicalSynthetic)
-            .with_verified(false),
-    )
+        Ok(())
+    };
+    check_chord(deadline)?;
+    let focused = require_focused_element(app, policy, deadline)?;
+    crate::input::keyboard::synthesize_key_checked(combo, Some(pid), deadline, |deadline| {
+        check_chord(deadline)?;
+        crate::system::process::process_identity::require_core(process)?;
+        let current = focused_element(app, deadline)?;
+        if !current.is_some_and(|element| crate::tree::same_element(&element, &focused)) {
+            return Err(no_focused_element_error(policy));
+        }
+        crate::system::process::process_identity::require_core(process)?;
+        Ok(())
+    })?;
+    post_delivery_process_result(process, pid_key_step())
 }
 
 /// A key equivalent such as cmd+s is matched by the active application's menu
@@ -145,6 +152,12 @@ fn background_chord_refusal(combo: &KeyCombo, frontmost: bool) -> Option<Adapter
         ))
         .with_disposition(DeliverySemantics::not_delivered()),
     )
+}
+
+fn pid_key_step() -> ActionStep {
+    ActionStep::succeeded("CGEventPostToPid")
+        .with_mechanism(StepMechanism::PhysicalSynthetic)
+        .with_verified(false)
 }
 
 fn semantic_step(label: &'static str) -> ActionStep {

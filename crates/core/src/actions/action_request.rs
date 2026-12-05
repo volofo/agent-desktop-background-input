@@ -13,6 +13,8 @@ pub struct ActionRequest {
     pub(crate) verified_point: Option<Point>,
     #[serde(skip)]
     pub(crate) expected_process: Option<crate::ProcessIdentity>,
+    #[serde(skip)]
+    pub(crate) background_keys: bool,
 }
 
 impl ActionRequest {
@@ -28,6 +30,7 @@ impl ActionRequest {
             timeout_ms: None,
             verified_point: None,
             expected_process: None,
+            background_keys: false,
         }
     }
 
@@ -38,6 +41,7 @@ impl ActionRequest {
             timeout_ms: None,
             verified_point: None,
             expected_process: None,
+            background_keys: false,
         }
     }
 
@@ -48,6 +52,7 @@ impl ActionRequest {
             timeout_ms: None,
             verified_point: None,
             expected_process: None,
+            background_keys: false,
         }
     }
 
@@ -64,6 +69,15 @@ impl ActionRequest {
     pub fn with_expected_process(mut self, process: crate::ProcessIdentity) -> Self {
         self.expected_process = Some(process);
         self
+    }
+
+    pub(crate) fn with_background_keys(mut self, enabled: bool) -> Self {
+        self.background_keys = enabled;
+        self
+    }
+
+    pub fn background_keys(&self) -> bool {
+        self.background_keys
     }
 
     pub fn verified_point(&self) -> Option<&Point> {

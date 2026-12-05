@@ -13,6 +13,7 @@ struct StaleThenOkAdapter {
     value: Mutex<String>,
     policies: Mutex<Vec<crate::InteractionPolicy>>,
     expected_processes: Mutex<Vec<bool>>,
+    background_keys: Mutex<Vec<bool>>,
 }
 
 impl StaleThenOkAdapter {
@@ -22,6 +23,7 @@ impl StaleThenOkAdapter {
             value: Mutex::new(String::new()),
             policies: Mutex::new(Vec::new()),
             expected_processes: Mutex::new(Vec::new()),
+            background_keys: Mutex::new(Vec::new()),
         }
     }
 }
@@ -52,6 +54,10 @@ impl ObservationOps for StaleThenOkAdapter {
 }
 
 impl ActionOps for StaleThenOkAdapter {
+    fn supports_background_key_typing(&self) -> bool {
+        true
+    }
+
     fn execute_action(
         &self,
         _handle: &NativeHandle,
@@ -60,6 +66,10 @@ impl ActionOps for StaleThenOkAdapter {
     ) -> Result<ActionResult, AdapterError> {
         lease.deadline().ensure_remaining()?;
         self.policies.lock().unwrap().push(request.policy);
+        self.background_keys
+            .lock()
+            .unwrap()
+            .push(request.background_keys());
         self.expected_processes
             .lock()
             .unwrap()
@@ -81,6 +91,81 @@ fn snapshot_id() -> String {
     save_one_ref_snapshot("textfield", "SetValue")
 }
 
+#[test]
+fn background_typing_reaches_the_adapter_with_a_headless_policy() {
+    let _guard = HomeGuard::new();
+    let snapshot_id = snapshot_id();
+    let adapter = StaleThenOkAdapter::new(0);
+
+    execute(
+        TypeArgs {
+            ref_id: format!("@{snapshot_id}:e1"),
+            text: "hi".into(),
+            timeout_ms: None,
+            interval_ms: None,
+            background_keys: true,
+        },
+        &adapter,
+        &CommandContext::default(),
+    )
+    .unwrap();
+
+    assert_eq!(*adapter.background_keys.lock().unwrap(), vec![true]);
+    assert_eq!(
+        *adapter.policies.lock().unwrap(),
+        vec![crate::InteractionPolicy::headless()]
+    );
+}
+
+#[test]
+fn background_typing_refuses_headed_mode_before_resolving_a_ref() {
+    let _guard = HomeGuard::new();
+    let adapter = StaleThenOkAdapter::new(0);
+    let error = execute(
+        TypeArgs {
+            ref_id: format!("@{}:e1", snapshot_id()),
+            text: "hi".into(),
+            timeout_ms: None,
+            interval_ms: None,
+            background_keys: true,
+        },
+        &adapter,
+        &CommandContext::default().with_headed(true),
+    )
+    .unwrap_err();
+
+    assert_eq!(error.code(), "INVALID_ARGS");
+    assert!(error.to_string().contains("focus-changing policy"));
+    assert_eq!(adapter.retry.calls(), 0);
+}
+
+#[test]
+fn background_typing_refuses_an_interval_and_unsupported_adapters() {
+    let _guard = HomeGuard::new();
+    let capable = StaleThenOkAdapter::new(0);
+    let context = CommandContext::default();
+    let ref_id = format!("@{}:e1", snapshot_id());
+    let args = |interval_ms| TypeArgs {
+        ref_id: ref_id.clone(),
+        text: "hi".into(),
+        timeout_ms: None,
+        interval_ms,
+        background_keys: true,
+    };
+
+    let error = execute(args(Some(100)), &capable, &context).unwrap_err();
+    assert_eq!(error.code(), "INVALID_ARGS");
+    assert!(error.to_string().contains("--interval-ms"));
+    assert_eq!(capable.retry.calls(), 0);
+
+    let error = execute(args(None), &crate::adapter::NoopAdapter, &context).unwrap_err();
+    let AppError::Adapter(error) = error else {
+        panic!("expected an adapter refusal");
+    };
+    assert_eq!(error.code, crate::ErrorCode::PlatformNotSupported);
+    assert_eq!(error.disposition, crate::DeliverySemantics::not_delivered());
+}
+
 /// Regression for the F2 fix: before it, `type_text::execute` always built its
 /// `RefArgs` with `timeout_ms: None`, so a caller-supplied `--timeout-ms`
 /// budget was silently dropped and the command never retried a transient
@@ -98,6 +183,7 @@ fn transient_stale_ref_retries_then_succeeds_when_timeout_wired() {
             text: "hi".into(),
             timeout_ms: Some(5_000),
             interval_ms: None,
+            background_keys: false,
         },
         &adapter,
         &CommandContext::default(),
@@ -120,6 +206,7 @@ fn timeout_none_makes_exactly_one_resolve_attempt() {
             text: "hi".into(),
             timeout_ms: None,
             interval_ms: None,
+            background_keys: false,
         },
         &adapter,
         &CommandContext::default(),
@@ -151,6 +238,7 @@ fn an_interval_types_each_keystroke_as_its_own_action_on_a_steady_clock() {
             text: "abc".into(),
             timeout_ms: None,
             interval_ms: Some(40),
+            background_keys: false,
         },
         &adapter,
         &CommandContext::default(),
@@ -178,6 +266,7 @@ fn an_interval_outside_the_cli_range_is_refused_before_anything_is_typed() {
                 text: "abc".into(),
                 timeout_ms: None,
                 interval_ms: Some(interval_ms),
+                background_keys: false,
             },
             &adapter,
             &CommandContext::default(),
@@ -218,6 +307,7 @@ fn type_paced(adapter: &StaleThenOkAdapter, text: &str, context: &CommandContext
             text: text.into(),
             timeout_ms: None,
             interval_ms: Some(30),
+            background_keys: false,
         },
         adapter,
         context,
@@ -266,6 +356,7 @@ fn a_zero_timeout_with_an_interval_tries_each_keystroke_once_instead_of_failing(
             text: "abc".into(),
             timeout_ms: Some(0),
             interval_ms: Some(20),
+            background_keys: false,
         },
         &adapter,
         &CommandContext::default(),

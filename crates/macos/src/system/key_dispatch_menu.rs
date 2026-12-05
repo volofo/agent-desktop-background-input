@@ -17,11 +17,22 @@ pub(super) fn try_menu_bar_shortcut(
     combo: &KeyCombo,
     deadline: Deadline,
 ) -> Result<bool, AdapterError> {
-    let Some(target_char) = single_uppercase_character(&combo.key) else {
+    let Some(element) = find_menu_bar_shortcut(app, combo, deadline)? else {
         return Ok(false);
     };
+    crate::actions::ax_helpers::try_ax_action_or_err(&element, "AXPress", deadline)
+}
+
+pub(super) fn find_menu_bar_shortcut(
+    app: &AXElement,
+    combo: &KeyCombo,
+    deadline: Deadline,
+) -> Result<Option<AXElement>, AdapterError> {
+    let Some(target_char) = single_uppercase_character(&combo.key) else {
+        return Ok(None);
+    };
     let Some(menu_bar) = element_attribute(app, "AXMenuBar", deadline)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let target_modifiers = combo_to_ax_modifiers(combo);
     let mut queue = VecDeque::from([(menu_bar, 0_u8)]);
@@ -37,7 +48,7 @@ pub(super) fn try_menu_bar_shortcut(
             .is_some_and(|value| value.to_uppercase() == target_char)
             && read_menu_item_modifiers(&element, deadline)? == Some(target_modifiers)
         {
-            return crate::actions::ax_helpers::try_ax_action_or_err(&element, "AXPress", deadline);
+            return Ok(Some(element));
         }
         if depth >= MAX_MENU_DEPTH {
             if has_children(&element, deadline)? {
@@ -52,7 +63,7 @@ pub(super) fn try_menu_bar_shortcut(
                 .map(|child| (child, depth.saturating_add(1))),
         );
     }
-    Ok(false)
+    Ok(None)
 }
 
 fn children(element: &AXElement, deadline: Deadline) -> Result<Vec<AXElement>, AdapterError> {
